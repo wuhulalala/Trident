@@ -61,8 +61,9 @@ class LocalCallTest(unittest.TestCase):
         empty = graph.stub_compile()
         graph._output_spec = torch.utils._pytree.tree_structure(0)
         with graph.ctx:
-            module = ir.Module.parse("""
-                tvm_ffi.func @main_0(%value: !tvm_ffi.tensor) -> !tvm_ffi.any {
+            module = ir.Module.parse(
+                """
+                tvm_ffi.func @main_0(%value: !tvm_ffi.int) -> !tvm_ffi.any {
                   %rejected = tvm_ffi.exception "GuardMatch" : !tvm_ffi.exception
                   %payload = tvm_ffi.upcast %rejected : !tvm_ffi.exception -> !tvm_ffi.any
                   %yes = tvm_ffi.constant.bool true
@@ -73,7 +74,14 @@ class LocalCallTest(unittest.TestCase):
                   %yes = tvm_ffi.constant.bool true
                   tvm_ffi.return %yes, %payload : !tvm_ffi.bool, !tvm_ffi.any
                 }
-            """)
+                tvm_ffi.func @main_2(%value: !tvm_ffi.int) -> !tvm_ffi.any {
+                  %rejected = tvm_ffi.exception "GuardMatch" : !tvm_ffi.exception
+                  %payload = tvm_ffi.upcast %rejected : !tvm_ffi.exception -> !tvm_ffi.any
+                  %yes = tvm_ffi.constant.bool true
+                  tvm_ffi.return %yes, %payload : !tvm_ffi.bool, !tvm_ffi.any
+                }
+            """
+            )
 
         def add_guards(module: ir.Module, symbols: tuple[str, ...]) -> None:
             graph._dispatcher = Root()
@@ -100,13 +108,14 @@ class LocalCallTest(unittest.TestCase):
             module,
             *(ir.Module.create(loc=module.operation.location) for _ in range(3)),
         ]
-        add_guards(module, ("main_0",))
+        add_guards(module, ("main_0", "main_2"))
         rejected = graph.stub_compile()
         add_guards(module, ("main_1",))
         execute = graph.stub_compile()
 
         with graph.ctx:
-            failure = ir.Module.parse(r"""
+            failure = ir.Module.parse(
+                r"""
                 llvm.mlir.global internal constant @error_kind("RuntimeError\00")
                 llvm.mlir.global internal constant @error_message("dispatcher failure\00")
                 llvm.func @TVMFFIErrorSetRaisedFromCStr(!llvm.ptr, !llvm.ptr)
@@ -119,7 +128,8 @@ class LocalCallTest(unittest.TestCase):
                   %no = tvm_ffi.constant.bool false
                   tvm_ffi.return %no, %payload : !tvm_ffi.bool, !tvm_ffi.any
                 }
-            """)
+            """
+            )
             _, success_function, *_ = module.body.operations
             success = success_function.operation.clone()
             failure.body.append(success)
@@ -130,9 +140,9 @@ class LocalCallTest(unittest.TestCase):
         def check() -> None:
             self.assertIsInstance(empty(7), Exception)
             self.assertEqual(execute(7), 7)
-            tensor = torch.ones(2, device="cuda")
-            with self.assertRaisesRegex(RuntimeError, "GuardMatch"):
-                rejected(tensor)
+            miss = rejected(7)
+            self.assertIsInstance(miss, Exception)
+            self.assertEqual(miss.get_kind(), "GuardMiss")
             self.assertEqual(execute(-3), -3)
             with self.assertRaisesRegex(RuntimeError, "dispatcher failure"):
                 failed(7)
@@ -144,7 +154,8 @@ class LocalCallTest(unittest.TestCase):
         context = new_context()
         with context:
             register_all_passes()
-            module = ir.Module.parse("""
+            module = ir.Module.parse(
+                """
                 tvm_ffi.func @finite(%value: !tvm_ffi.union<!tvm_ffi.int, !tvm_ffi.none>)
                     -> !tvm_ffi.union<!tvm_ffi.int, !tvm_ffi.none> {
                   %payload = tvm_ffi.upcast %value : !tvm_ffi.union<!tvm_ffi.int, !tvm_ffi.none> -> !tvm_ffi.any
@@ -168,7 +179,8 @@ class LocalCallTest(unittest.TestCase):
                   %yes = tvm_ffi.constant.bool true
                   tvm_ffi.return %yes, %payload : !tvm_ffi.bool, !tvm_ffi.any
                 }
-            """)
+            """
+            )
             finite, string, failed = self._compile_entries(
                 module, "finite", "string", "invoke_failed"
             )
@@ -193,7 +205,8 @@ class LocalCallTest(unittest.TestCase):
         context = new_context()
         with context:
             register_all_passes()
-            module = ir.Module.parse("""
+            module = ir.Module.parse(
+                """
                 tvm_ffi.pack.func @count(%args: !tvm_ffi.pack.arguments) -> !tvm_ffi.int {
                   %count = tvm_ffi.pack.size %args : !tvm_ffi.pack.arguments
                   %boxed = tvm_ffi.to %count : i64 -> !tvm_ffi.int
@@ -267,7 +280,8 @@ class LocalCallTest(unittest.TestCase):
                   %yes = tvm_ffi.constant.bool true
                   tvm_ffi.return %yes, %payload : !tvm_ffi.bool, !tvm_ffi.any
                 }
-            """)
+            """
+            )
             count, forward_empty, forward, invoke, invoke_monad, invoke_empty = (
                 self._compile_entries(
                     module,
@@ -464,7 +478,8 @@ class LocalCallTest(unittest.TestCase):
         ) -> tvm_ffi.Function:
             with graph.ctx, ir.Location.unknown():
                 module = (
-                    ir.Module.parse(r"""
+                    ir.Module.parse(
+                        r"""
                     llvm.mlir.global internal constant @error_kind("RuntimeError\00")
                     llvm.mlir.global internal constant @error_message("guard failure\00")
                     llvm.func @TVMFFIErrorSetRaisedFromCStr(!llvm.ptr, !llvm.ptr)
@@ -477,7 +492,8 @@ class LocalCallTest(unittest.TestCase):
                       %no = tvm_ffi.constant.bool false
                       tvm_ffi.return %no, %payload : !tvm_ffi.bool, !tvm_ffi.any
                     }
-                """)
+                """
+                    )
                     if failing
                     else ir.Module.create()
                 )

@@ -36,3 +36,12 @@ default inside `trident-lowering-pipeline` and `TridentGraphModule`:
      signatures with single-leaf outputs, bypassing `kwargs_wrapper`,
      `_map_containers`, and `pytree.tree_unflatten` on the warm path while
      preserving full fallback behavior.
+
+4. **Zero-DLPack `ATenTensorObj` → `torch.Tensor` unwrap (`trident.ffi._fast_unwrap`)**:
+   - `DirectAllocations.cc` exports `trident_try_extract_aten_tensor` to extract
+     the owned `at::Tensor` directly from an `ATenTensorObj`.
+   - `ffi/lib/FastUnwrap.cc` exposes a lightweight CPython extension
+     (`trident.ffi._fast_unwrap`) that wraps `at::Tensor` directly via
+     `THPVariable_Wrap`, eliminating `torch.from_dlpack`, `DLManagedTensor`
+     allocation, and `torch.cuda.current_stream()` on returned allocations,
+     while falling back to `torch.from_dlpack` for non-`ATenTensorObj` tensors.

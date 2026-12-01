@@ -134,3 +134,43 @@ class DirectAllocationsTest(unittest.TestCase):
                     function(-1)
             result = function(8)
             self.assertEqual(torch.from_dlpack(result).shape, (8, 8))
+
+    def test_zero_dlpack_unwrap(self):
+        from trident.ffi import _fast_unwrap
+
+        fallback_calls = [0]
+        orig_from_dlpack = torch.from_dlpack
+
+        def spy_from_dlpack(obj):
+            fallback_calls[0] += 1
+            return orig_from_dlpack(obj)
+
+        probe = tvm_ffi.from_dlpack(torch.empty(0))
+        handle = probe.__ctypes_handle__().value
+        import ctypes
+
+        raw = ctypes.string_at(id(probe), 64)
+        offset = next(
+            off
+            for off in range(16, 64, 8)
+            if int.from_bytes(raw[off : off + 8], "little") == handle
+        )
+        _fast_unwrap.init(spy_from_dlpack, offset)
+        try:
+            compiled = trident.jit(allocate_like)
+            x = torch.empty((64, 64), device="cuda", dtype=torch.float16)
+            for _ in range(5):
+                out = compiled(x)
+                self.assertIsInstance(out, torch.Tensor)
+                self.assertEqual(out.shape, x.shape)
+                self.assertEqual(out.dtype, x.dtype)
+                self.assertEqual(out.device, x.device)
+            self.assertEqual(fallback_calls[0], 0)
+
+            # Non-ATenTensorObj tvm_ffi.Tensor must still fall back cleanly.
+            generic = tvm_ffi.from_dlpack(torch.arange(8, device="cuda"))
+            unwrapped = _fast_unwrap.unwrap_tensor(generic)
+            self.assertEqual(fallback_calls[0], 1)
+            self.assertTrue(torch.equal(unwrapped, torch.arange(8, device="cuda")))
+        finally:
+            _fast_unwrap.init(orig_from_dlpack, offset)

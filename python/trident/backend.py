@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import ctypes
 import gc
 import inspect
 import operator
@@ -49,7 +50,31 @@ if TYPE_CHECKING:
 
 _TORCH_TENSOR = torch.Tensor
 _FFI_TENSOR = runtime.Tensor
-_FROM_DLPACK = torch.from_dlpack
+
+
+def init_fast_unwrap() -> Callable[[Any], Any]:
+    try:
+        from trident.ffi import _fast_unwrap
+    except Exception:
+        return torch.from_dlpack
+    try:
+        probe = runtime.from_dlpack(torch.empty(0))
+        handle = probe.__ctypes_handle__().value
+        raw = ctypes.string_at(id(probe), 64)
+        offset = None
+        for off in range(16, 64, 8):
+            if int.from_bytes(raw[off : off + 8], "little") == handle:
+                offset = off
+                break
+        if offset is None:
+            return torch.from_dlpack
+        _fast_unwrap.init(torch.from_dlpack, offset)
+        return _fast_unwrap.unwrap_tensor
+    except Exception:
+        return torch.from_dlpack
+
+
+_FROM_DLPACK = init_fast_unwrap()
 _PASSTHROUGH_TYPES = frozenset((torch.Tensor, int, float, bool, type(None)))
 
 

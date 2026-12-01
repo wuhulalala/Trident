@@ -72,3 +72,12 @@ install(
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
+
+# --------------------------------------------------------------------------- #
+# Zero-DLPack CPython extension unwrapping ATenTensorObj via THPVariable_Wrap.
+# Do NOT link TridentAtenFFI directly so ExecutionEngine loads it RTLD_GLOBAL.
+# --------------------------------------------------------------------------- #
+Python3_add_library(_fast_unwrap MODULE WITH_SOABI FastUnwrap.cc)
+target_link_libraries(_fast_unwrap PRIVATE ${TORCH_LIBRARIES}
+                                           ${TRIDENT_TORCH_PYTHON_LIBRARY})
+install(TARGETS _fast_unwrap LIBRARY DESTINATION ffi)

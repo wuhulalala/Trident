@@ -322,3 +322,13 @@ trident_c_allocate(int32_t kind, int64_t rank, const int64_t *sizes,
   storeTensor(std::move(tensor), output);
   TVM_FFI_SAFE_CALL_END();
 }
+
+extern "C" __attribute__((visibility("default"))) const at::Tensor *
+trident_try_extract_aten_tensor(const void *tvm_ffi_obj) {
+  if (tvm_ffi_obj == nullptr)
+    return nullptr;
+  const auto *obj = reinterpret_cast<const tvm::ffi::TensorObj *>(tvm_ffi_obj);
+  if (!isATenTensorObj(obj))
+    return nullptr;
+  return &static_cast<const ATenTensorObj *>(obj)->tensor();
+}
